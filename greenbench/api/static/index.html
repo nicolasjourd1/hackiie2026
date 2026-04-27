@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GreenBench</title>
+    <style>
+        :root {
+            --bg: #f2efe7;
+            --panel: #ffffff;
+            --ink: #19242f;
+            --muted: #5d6a76;
+            --line: #d8d2c5;
+            --accent: #136f63;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+            background: radial-gradient(circle at 15% 15%, #fff6d8, transparent 40%), var(--bg);
+            color: var(--ink);
+        }
+
+        .wrap {
+            max-width: 960px;
+            margin: 0 auto;
+            padding: 24px 16px 48px;
+        }
+
+        h1 {
+            margin: 0 0 4px;
+            font-size: 2rem;
+        }
+
+        .sub {
+            margin: 0 0 18px;
+            color: var(--muted);
+        }
+
+        .panel {
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 14px;
+            padding: 14px;
+            margin-bottom: 14px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 10px;
+        }
+
+        .kpi {
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            padding: 10px;
+        }
+
+        .kpi small {
+            color: var(--muted);
+        }
+
+        .kpi strong {
+            display: block;
+            margin-top: 6px;
+            font-size: 1.15rem;
+        }
+
+        .controls {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+
+        label {
+            font-size: 0.85rem;
+            color: var(--muted);
+        }
+
+        input,
+        select,
+        button {
+            width: 100%;
+            margin-top: 4px;
+            padding: 8px 10px;
+            border-radius: 8px;
+            border: 1px solid var(--line);
+            background: #fff;
+            font: inherit;
+        }
+
+        button {
+            border-color: var(--accent);
+            background: var(--accent);
+            color: #fff;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        button.secondary {
+            background: #fff;
+            color: var(--ink);
+            border-color: var(--line);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th,
+        td {
+            text-align: left;
+            padding: 8px;
+            border-bottom: 1px solid var(--line);
+            font-size: 0.93rem;
+        }
+
+        th {
+            color: var(--muted);
+            font-weight: 600;
+        }
+
+        .status {
+            color: var(--muted);
+            font-size: 0.88rem;
+        }
+
+        .actions {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px;
+        }
+
+        .mono {
+            font-family: "IBM Plex Mono", "Consolas", monospace;
+        }
+
+        @media (max-width: 800px) {
+
+            .controls,
+            .grid,
+            .actions {
+                grid-template-columns: 1fr 1fr;
+            }
+        }
+
+        @media (max-width: 520px) {
+
+            .controls,
+            .grid,
+            .actions {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="wrap">
+        <h1>GreenBench Live</h1>
+        <p class="sub">Données d'utilisation en temps réel</p>
+
+        <div class="panel">
+            <div class="controls">
+                <label>
+                    Fenetre (s)
+                    <input id="windowS" type="number" min="5" max="600" value="30" />
+                </label>
+                <label>
+                    Top process
+                    <input id="topN" type="number" min="1" max="100" value="10" />
+                </label>
+                <label>
+                    Tri
+                    <select id="sortKey">
+                        <option value="co2">co2</option>
+                        <option value="energy">energy</option>
+                        <option value="cpu">cpu</option>
+                    </select>
+                </label>
+                <label>
+                    Refresh SSE (s)
+                    <input id="intervalS" type="number" min="1" max="60" value="3" />
+                </label>
+            </div>
+
+            <div class="controls">
+                <button id="btnStart">Demarrer flux</button>
+                <button id="btnStop" class="secondary">Stop</button>
+                <button id="btnOnce" class="secondary">Snapshot unique</button>
+                <div class="status" id="status">Etat: inactif</div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="grid">
+                <div class="kpi"><small>kWh total fenetre</small><strong id="kpiKwh">-</strong></div>
+                <div class="kpi"><small>CO2 total fenetre</small><strong id="kpiCo2">-</strong></div>
+                <div class="kpi"><small>Mise a jour</small><strong id="kpiTs">-</strong></div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <h3>Top process</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Process</th>
+                        <th>Categorie</th>
+                        <th>kWh</th>
+                        <th>CO2 (g)</th>
+                        <th>CPU moyen</th>
+                    </tr>
+                </thead>
+                <tbody id="rows"></tbody>
+            </table>
+        </div>
+        <div class="panel">
+            <h3>Benchmark CPU local</h3>
+            <p class="sub">Execution du binaire C++ puis classement local par fichiers JSON.</p>
+        
+            <div class="controls">
+                <label>
+                    Mode benchmark
+                    <select id="benchWorkload">
+                        <option value="all">machine-report (4 workloads)</option>
+                        <option value="mixed">mixed</option>
+                        <option value="prime">prime</option>
+                        <option value="matrix">matrix</option>
+                        <option value="sort">sort</option>
+                    </select>
+                </label>
+                <label>
+                    Duree (s)
+                    <input id="benchDuration" type="number" min="1" max="120" value="8" />
+                </label>
+                <label>
+                    Threads (0=auto)
+                    <input id="benchThreads" type="number" min="0" max="256" value="0" />
+                </label>
+                <label>
+                    Label
+                    <input id="benchLabel" type="text" value="local-machine" />
+                </label>
+                <label>
+                    Affichage
+                    <select id="benchByConfig">
+                        <option value="true">par config machine</option>
+                        <option value="false">toutes les executions</option>
+                    </select>
+                </label>
+            </div>
+        
+            <div class="actions">
+                <button id="btnBenchRun">Lancer benchmark</button>
+                <button id="btnBenchRefresh" class="secondary">Rafraichir classement</button>
+            </div>
+        
+            <p class="status" id="benchStatus">Benchmark: inactif</p>
+        
+            <table>
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Label</th>
+                        <th>Workload</th>
+                        <th>Machine</th>
+                        <th>CPU / RAM</th>
+                        <th>CO2 (g)</th>
+                        <th>Energie (kWh)</th>
+                        <th>Score norm</th>
+                        <th>CPU busy</th>
+                    </tr>
+                </thead>
+                <tbody id="benchRows"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        const statusEl = document.getElementById("status");
+        const rowsEl = document.getElementById("rows");
+        const kpiKwh = document.getElementById("kpiKwh");
+        const kpiCo2 = document.getElementById("kpiCo2");
+        const kpiTs = document.getElementById("kpiTs");
+
+        const windowS = document.getElementById("windowS");
+        const topN = document.getElementById("topN");
+        const sortKey = document.getElementById("sortKey");
+        const intervalS = document.getElementById("intervalS");
+            const benchWorkload = document.getElementById("benchWorkload");
+            const benchDuration = document.getElementById("benchDuration");
+            const benchThreads = document.getElementById("benchThreads");
+            const benchLabel = document.getElementById("benchLabel");
+            const benchByConfig = document.getElementById("benchByConfig");
+            const benchStatus = document.getElementById("benchStatus");
+            const benchRows = document.getElementById("benchRows");
+
+        let source = null;
+
+        function fmtNum(v, digits = 6) {
+            const n = Number(v || 0);
+            if (Math.abs(n) >= 1) return n.toFixed(4);
+            return n.toPrecision(Math.max(2, digits));
+        }
+
+        function render(payload) {
+            if (!payload || !payload.total || !payload.proc) return;
+
+            const totalSummary = payload.total.summary || {};
+            const procRows = payload.proc.rows || [];
+
+            kpiKwh.textContent = fmtNum(totalSummary.total_kwh, 6);
+            kpiCo2.textContent = fmtNum(totalSummary.total_co2_g, 6);
+            kpiTs.textContent = new Date().toLocaleTimeString();
+
+            rowsEl.innerHTML = "";
+            for (const row of procRows) {
+                const tr = document.createElement("tr");
+                tr.innerHTML = `
+            <td>${row.rank ?? "-"}</td>
+            <td>${row.process ?? "-"}</td>
+            <td>${row.category ?? "-"}</td>
+            <td>${fmtNum(row.total_kwh, 6)}</td>
+            <td>${fmtNum(row.total_co2_g, 6)}</td>
+            <td>${fmtNum((row.avg_cpu_share || 0) * 100, 4)}%</td>
+          `;
+                rowsEl.appendChild(tr);
+            }
+        }
+
+        async function fetchOnce() {
+            const url = new URL("/api/stats/live", window.location.origin);
+            url.searchParams.set("window_s", windowS.value);
+            url.searchParams.set("top", topN.value);
+            url.searchParams.set("sort", sortKey.value);
+
+            statusEl.textContent = "Etat: snapshot en cours...";
+            const res = await fetch(url);
+            const data = await res.json();
+            render(data);
+            statusEl.textContent = "Etat: snapshot termine";
+        }
+
+        function stopStream() {
+            if (source) {
+                source.close();
+                source = null;
+            }
+            statusEl.textContent = "Etat: inactif";
+        }
+
+            function renderLeaderboard(payload) {
+                const rows = (payload && payload.rows) ? payload.rows : [];
+                benchRows.innerHTML = "";
+                for (const row of rows) {
+                    const tr = document.createElement("tr");
+                    const cpuRam = `${row.logical_cores ?? "-"}c / ${fmtNum(row.memory_gib, 4)} GiB`;
+                    tr.innerHTML = `
+          <td>${row.rank ?? "-"}</td>
+          <td>${row.label ?? "-"}</td>
+          <td>${row.workload ?? "-"}</td>
+          <td class="mono" title="${row.cpu_model ?? "-"}">${row.hostname ?? "-"}</td>
+                    <td>${cpuRam}</td>
+          <td>${fmtNum(row.co2_g, 6)}</td>
+          <td>${fmtNum(row.energy_kwh, 8)}</td>
+                    <td>${fmtNum(row.normalized_rank_score ?? row.normalized_score ?? 0, 4)}</td>
+          <td>${fmtNum((row.avg_cpu_busy_ratio || 0) * 100, 4)}%</td>
+        `;
+                    benchRows.appendChild(tr);
+                }
+            }
+
+            async function refreshLeaderboard() {
+                const url = new URL("/api/benchmarks/leaderboard", window.location.origin);
+                const w = (benchWorkload.value || "").trim();
+                if (w.length > 0) {
+                    url.searchParams.set("workload", w);
+                }
+                url.searchParams.set("by_config", benchByConfig.value || "true");
+                url.searchParams.set("top", "50");
+
+                const res = await fetch(url);
+                const data = await res.json();
+                renderLeaderboard(data);
+                benchStatus.textContent = `Benchmark: ${data.count || 0} resultats (${data.by_config ? "par config" : "tous"})`;
+            }
+
+            async function runBenchmark() {
+                const url = new URL("/api/benchmarks/run", window.location.origin);
+                url.searchParams.set("workload", benchWorkload.value);
+                url.searchParams.set("duration_s", benchDuration.value);
+                url.searchParams.set("threads", benchThreads.value);
+                url.searchParams.set("label", benchLabel.value || "local-machine");
+
+                benchStatus.textContent = "Benchmark: execution en cours...";
+                const res = await fetch(url, { method: "POST" });
+                const data = await res.json();
+                if (!res.ok) {
+                    throw new Error(data.detail ? JSON.stringify(data.detail) : "benchmark failed");
+                }
+
+                const co2 = data?.result?.co2_g ?? 0;
+                const kind = data?.run?.kind || "benchmark_result";
+                const score = data?.result?.normalized_score ?? 0;
+                benchStatus.textContent = `Benchmark: termine (${kind}, CO2=${fmtNum(co2, 6)} g, score=${fmtNum(score, 4)})`;
+                await refreshLeaderboard();
+            }
+
+        function startStream() {
+            stopStream();
+
+            const url = new URL("/api/stats/stream", window.location.origin);
+            url.searchParams.set("window_s", windowS.value);
+            url.searchParams.set("top", topN.value);
+            url.searchParams.set("sort", sortKey.value);
+            url.searchParams.set("interval_s", intervalS.value);
+
+            source = new EventSource(url);
+            statusEl.textContent = "Etat: flux actif";
+
+            source.onmessage = (ev) => {
+                try {
+                    const msg = JSON.parse(ev.data);
+                    if (msg.type === "stats") {
+                        render(msg.payload);
+                        statusEl.textContent = "Etat: flux actif";
+                    } else if (msg.type === "error") {
+                        statusEl.textContent = "Etat: erreur flux";
+                        console.error(msg);
+                    }
+                } catch (e) {
+                    statusEl.textContent = "Etat: payload invalide";
+                    console.error(e);
+                }
+            };
+
+            source.onerror = () => {
+                statusEl.textContent = "Etat: connexion SSE interrompue";
+            };
+        }
+
+        document.getElementById("btnStart").addEventListener("click", startStream);
+        document.getElementById("btnStop").addEventListener("click", stopStream);
+        document.getElementById("btnOnce").addEventListener("click", fetchOnce);
+            document.getElementById("btnBenchRun").addEventListener("click", () => {
+                runBenchmark().catch((e) => {
+                    benchStatus.textContent = "Benchmark: erreur execution";
+                    console.error(e);
+                });
+            });
+            document.getElementById("btnBenchRefresh").addEventListener("click", () => {
+                refreshLeaderboard().catch((e) => {
+                    benchStatus.textContent = "Benchmark: erreur refresh";
+                    console.error(e);
+                });
+            });
+            benchByConfig.addEventListener("change", () => {
+                refreshLeaderboard().catch((e) => {
+                    benchStatus.textContent = "Benchmark: erreur refresh";
+                    console.error(e);
+                });
+            });
+
+        fetchOnce().catch((e) => {
+            statusEl.textContent = "Etat: erreur snapshot";
+            console.error(e);
+        });
+
+    refreshLeaderboard().catch((e) => {
+        benchStatus.textContent = "Benchmark: erreur chargement";
+        console.error(e);
+    });
+    </script>
+</body>
+
+</html>

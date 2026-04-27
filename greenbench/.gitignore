@@ -1,0 +1,14 @@
+# compilation cmake
+build/
+
+# sortie du daemon
+data/
+
+# python
+.venv/
+api/__pycache__/
+__pycache__/
+*.pyc
+
+# runtime
+.run/
